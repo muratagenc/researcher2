@@ -54,3 +54,7 @@ decides the verdict (calibration to the cited best value, gain > 2x seed spread)
    few CPU-minutes?
 5. What should EXTEND be allowed to change, and how do earlier studies stay reproducible (pin world versions)?
 6. What to cut for a first version that still answers the owner's request?
+
+---
+2026-12-29 18:41 (owner, phone 369): the simulated world is a SEPARATE project. This design and its trio round moved
+to ~/swhouse/projects/ai_simworld (name "ai-simworld", phone 376). researcher2 will call it as a command, never import it.
