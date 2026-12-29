@@ -1,4 +1,4 @@
-# researcher
+# researcher2
 
 A research orchestrator (MIT). Give it a goal, for example "find a new high-efficiency solar cell material or
 structure", and it runs one honest study loop with a multi-model debate team:
@@ -29,7 +29,7 @@ The team is text-only: it never runs code or writes files the researcher uses. E
     python3 -m researcher show runs/<id>
 
 Team: any debate command that takes `<folder> --ask @brief --rounds N --consensus --json` and prints a JSON result
-with a `consensus` field. Set `team_cmd` in `~/.config/researcher/config.json` (or `RESEARCHER_TEAM_CMD`).
+with a `consensus` field. Set `team_cmd` in `~/.config/researcher2/config.json` (or `RESEARCHER_TEAM_CMD`).
 Optional `notify_cmd` gets the report path and the outcome. The model run needs a sandbox (bubblewrap via the
 local adapter); without one the model is never run.
 

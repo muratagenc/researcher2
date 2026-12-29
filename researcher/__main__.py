@@ -7,7 +7,7 @@ model, audits it, runs it in a sandbox without network, and writes REPORT.md who
     python3 -m researcher show RUN_FOLDER
 
 Settings: config.json next to the package (team_cmd, notify_cmd, budgets). Nothing personal belongs in the repo:
-put local settings in ~/.config/researcher/config.json (merged over config.json).
+put local settings in ~/.config/researcher2/config.json (merged over config.json).
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from pathlib import Path
 from . import pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCAL = Path.home() / ".config" / "researcher" / "config.json"
+LOCAL = Path.home() / ".config" / "researcher2" / "config.json"
 
 
 def load_cfg() -> dict:

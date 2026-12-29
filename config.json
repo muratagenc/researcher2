@@ -1,5 +1,5 @@
 {
-  "_note": "researcher settings (public defaults). Local overrides: ~/.config/researcher/config.json (team_cmd, notify_cmd).",
+  "_note": "researcher settings (public defaults). Local overrides: ~/.config/researcher2/config.json (team_cmd, notify_cmd).",
   "budget_hours": 4,
   "max_team_calls": 14,
   "rounds": 1,
