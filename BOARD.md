@@ -25,3 +25,5 @@ Definition of done: tests pass · docs updated · asked "should this be in the s
 - brainstorm mode: members answer in IDEA/SCORE lines, not JSON, so the candidates step needs a brainstorm reader
   (use the ranked ideas in the result's "brainstorm" field) instead of the JSON schema.
 - for the paper: log EVERY material/candidate tried with its world result (not only the top one).
+- novelty check is weak: v1 joins all key terms into ONE long query (solar study: 0 hits, "no close match"); search each
+  term pair / the mechanism phrase separately and require the team to name the closest known work.
