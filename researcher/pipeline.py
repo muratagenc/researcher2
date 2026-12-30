@@ -143,6 +143,9 @@ class Study:
 Turn this goal into a measurable research plan:
 - metric: the ONE number that says how good a solution is, its unit, and whether higher or lower is better;
 - queries: 3 to 6 short literature search queries (keywords, English) that find the latest results;
+  at least ONE query must find the newest CERTIFIED / record value of the metric (e.g. official record
+  tables or certified-record announcements), so the state of the art is not just the best value that happens to
+  be in the retrieved papers;
 - simulatable: true only if a small, offline Python model (standard library only, minutes of CPU) could compare a
   candidate with the best known approach in a physically meaningful way; false otherwise;
 - test_idea: what that model would compute (one or two sentences).

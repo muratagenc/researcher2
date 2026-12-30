@@ -268,6 +268,12 @@ class Pipeline(unittest.TestCase):
         self.assertNotIn("model", ft.calls)
         self.assertIn("| X tandem |", (d / "REPORT.md").read_text())
 
+    def test_plan_asks_for_a_certified_record_query(self):
+        d = Path(tempfile.mkdtemp()) / "r"
+        ft = FakeTeam()
+        self.study(d, ft).run()
+        self.assertIn("newest CERTIFIED", ft.briefs["plan"])
+
     def test_world_audit_problem_gets_one_fix_round(self):
         d = Path(tempfile.mkdtemp()) / "r"
         wc = {"baseline": {"config": {"junctions": [{"eg_ev": 1.68, "ere": 0.1}]}, "describes": "record"},
