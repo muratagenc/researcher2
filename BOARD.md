@@ -27,3 +27,7 @@ Definition of done: tests pass · docs updated · asked "should this be in the s
 - for the paper: log EVERY material/candidate tried with its world result (not only the top one).
 - novelty check is weak: v1 joins all key terms into ONE long query (solar study: 0 hits, "no close match"); search each
   term pair / the mechanism phrase separately and require the team to name the closest known work.
+- v1 solar study ended AUDIT_FAILED (20:02): baseline was the superseded 34.85 % record (current 35.5 %), candidate
+  modeled with zero cost. researcher2: (a) state-of-the-art step must pick the NEWEST certified record (audit found it,
+  sota did not); (b) on AUDIT_FAILED, send the audit problems back to the model step for one fix round instead of ending;
+  (c) candidate costs (Rs, current loss) must be explicit params, never default 0.
