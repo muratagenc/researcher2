@@ -19,3 +19,9 @@ Definition of done: tests pass · docs updated · asked "should this be in the s
 
 ## done (0)
 - (none)
+
+## Notes from the v1 live study (2026-12-29)
+- dtv8 consensus never carries the JSON block (fixed 6-part synthesis); member-medoid fallback works (plan 8/8, sota 4).
+- brainstorm mode: members answer in IDEA/SCORE lines, not JSON, so the candidates step needs a brainstorm reader
+  (use the ranked ideas in the result's "brainstorm" field) instead of the JSON schema.
+- for the paper: log EVERY material/candidate tried with its world result (not only the top one).
