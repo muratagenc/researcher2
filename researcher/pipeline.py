@@ -102,6 +102,7 @@ class Study:
             out["sources"] = self.step_search(out["plan"])
             out["sota"], out["citations"] = self.step_sota()
             out["candidates"] = self.step_candidates()
+            out["ideas"] = self.done("ideas") or []
             out["novelty"] = self.step_novelty(out["candidates"])
             if not out["plan"].get("simulatable"):
                 out["result"] = {"verdict": "HYPOTHESIS_ONLY", "why": "the team judged the goal not testable with a "
@@ -183,19 +184,47 @@ metric at all, say so in best.approach and use value 0 with sources [].
         if (v := self.done("candidates")) is not None:
             return v
         plan, sota = self.done("plan"), self.done("sota")["sota"]
-        v = self.ask("candidates", f"""=== RESEARCH GOAL ===
+        ideas_txt = ""
+        if self.manifest["team"]["brainstorm"] and self.cfg.get("use_brainstorm", True):
+            ideas = self.done("ideas")
+            if ideas is None:                            # owner 2026-12-29 (phone 394): brainstorm to find candidates
+                try:
+                    ideas = team.brainstorm(self.cmd, f"""=== RESEARCH GOAL ===
 {self.goal}
 Metric: {plan['metric']} ({plan['unit']}, {plan['better']} is better). Best reported: {sota['best']['value']} by
 {sota['best']['approach']} {sota['best']['sources']}.
 
 {self.pack()}
 
+=== TASK (brainstorm) ===
+Brainstorm as many NEW candidate materials, structures or methods as you can that could beat the best reported value
+and that the sources do not already report. One idea per entry: what it is, the physical mechanism, a rough expected
+gain marked [hypothesis], and the sources it builds on. Build on, combine and criticise each other's ideas.""",
+                                           self.dir / "team" / "ideas", self.budget, rounds=int(self.cfg.get("brainstorm_rounds", 3)),
+                                           run=self.run_fn)
+                except team.NoTeam:
+                    raise
+                except team.TeamError as e:
+                    self.log(f"  brainstorm not usable ({e}); asking for candidates directly")
+                    ideas = []
+                self.keep("ideas", ideas)
+            if ideas:
+                ideas_txt = "\n=== BRAINSTORMED IDEAS (team, ranked by the members' votes) ===\n" + "\n".join(
+                    f"{i.get('rank')}. [{i.get('id')}] {i['title']} (score {i.get('score')}): {(i.get('text') or '')[:700]}"
+                    for i in ideas[:20]) + "\nChoose and sharpen the best of these; you may merge ideas.\n"
+        v = self.ask("candidates", f"""=== RESEARCH GOAL ===
+{self.goal}
+Metric: {plan['metric']} ({plan['unit']}, {plan['better']} is better). Best reported: {sota['best']['value']} by
+{sota['best']['approach']} {sota['best']['sources']}.
+
+{self.pack()}
+{ideas_txt}
 === TASK (new candidates) ===
 Propose up to 5 NEW candidates (materials, structures or methods) that the sources do NOT already report, ranked
 best first. For each: name, mechanism (why it could beat the best reported value), expected_gain (with reasons),
 test (how a small model could check it), key_terms (3-5 search terms that would find prior work on exactly this
 idea), sources (ids it builds on).
-{RULES}""", CANDS, brainstorm=bool(self.manifest["team"]["brainstorm"] and self.cfg.get("use_brainstorm", True)))
+{RULES}""", CANDS)
         self.keep("candidates", v)
         return v
 
@@ -327,6 +356,11 @@ def write_report(folder: Path, out: dict) -> Path:
                          ("not_in_abstract", "Numbers not found in the cited abstracts")):
             if c.get(k):
                 L += [f"- {label}: " + "; ".join(c[k][:8])]
+        L += [""]
+    if out.get("ideas"):
+        L += [f"## Every idea the team brainstormed ({len(out['ideas'])}, ranked by member votes)"]
+        L += [f"{i.get('rank')}. {i['title']} (score {i.get('score')}; by {', '.join(i.get('authors') or [])})"
+              for i in out["ideas"]]
         L += [""]
     if out.get("candidates"):
         L += ["## Candidates (team; ranked)"]

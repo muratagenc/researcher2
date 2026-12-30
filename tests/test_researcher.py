@@ -45,15 +45,24 @@ ANSWERS = {
 class FakeTeam:
     """Stands in for subprocess.run: answers --help and team calls from ANSWERS by the BRIEF's task name."""
 
-    def __init__(self, answers=None, bad_first=()):
+    def __init__(self, answers=None, bad_first=(), help_extra=""):
         self.answers, self.bad_first, self.calls = answers or ANSWERS, set(bad_first), []
+        self.help_extra = help_extra
+        self.briefs: dict = {}
 
     def __call__(self, args, **kw):
         if args[-1] == "--help":
-            return types.SimpleNamespace(returncode=0, stdout="usage: --consensus --json", stderr="")
+            return types.SimpleNamespace(returncode=0, stdout="usage: --consensus --json" + self.help_extra, stderr="")
         brief = Path(args[args.index("--ask") + 1][1:]).read_text()
+        if "--brainstorm" in args:
+            self.calls.append("ideas")
+            ideas = [{"id": f"#i{k}", "title": f"Idea {k}", "text": "t", "authors": ["a"], "score": 4 - k * 0.1, "rank": k}
+                     for k in range(1, 4)]
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps({"consensus": "x", "brainstorm": {"ideas": ideas}}),
+                                         stderr="")
         step = next(k for k in ("sota", "candidates", "model", "audit", "plan") if f"=== TASK ({self._name(k)}" in brief)
         self.calls.append(step)
+        self.briefs[step] = brief
         if step in self.bad_first and self.calls.count(step) == 1:
             body = "no json here"
         else:
@@ -218,6 +227,20 @@ class Pipeline(unittest.TestCase):
         self.assertTrue((d / "subproject" / "attempt_1" / "metrics.json").exists())
         ft2 = FakeTeam()
         self.study(d, ft2).run()                                    # resume: every step already done
+        self.assertEqual(ft2.calls, [])
+
+    def test_brainstorm_then_candidates_and_every_idea_reported(self):
+        d = Path(tempfile.mkdtemp()) / "r"
+        ft = FakeTeam(help_extra=" --brainstorm")
+        out = self.study(d, ft).run()
+        self.assertEqual(ft.calls, ["plan", "sota", "ideas", "candidates", "model", "audit"])
+        self.assertIn("BRAINSTORMED IDEAS", ft.briefs["candidates"])
+        self.assertIn("Idea 1", ft.briefs["candidates"])
+        rep = (d / "REPORT.md").read_text()
+        self.assertIn("Every idea the team brainstormed (3", rep)
+        self.assertEqual(len(out["ideas"]), 3)
+        ft2 = FakeTeam(help_extra=" --brainstorm")
+        self.study(d, ft2).run()                                    # resume: ideas are not asked again
         self.assertEqual(ft2.calls, [])
 
     def test_audit_problem_blocks_run(self):

@@ -205,6 +205,21 @@ def call(cmd: list, brief: str, workdir: Path, *, rounds: int = 1, brainstorm: b
     return res
 
 
+def brainstorm(cmd: list, brief: str, workdir: Path, budget: Budget, *, rounds: int = 3,
+               run=subprocess.run) -> list:
+    """Free brainstorm (no JSON asked): returns the team's ranked ideas [{id,title,text,authors,score,rank,...}].
+    Every idea is kept, so a report can show everything the team considered."""
+    budget.check()
+    budget.calls += 1
+    res = call(cmd, brief, workdir, rounds=rounds, brainstorm=True,
+               timeout=max(300, min(5400, budget.left_s() - 60)), run=run)
+    ideas = ((res.get("brainstorm") or {}).get("ideas")) or []
+    ideas = [i for i in ideas if isinstance(i, dict) and i.get("title")]
+    if not ideas:
+        raise TeamError("brainstorm gave no ideas")
+    return sorted(ideas, key=lambda i: (i.get("rank") or 10**6))
+
+
 def ask(cmd: list, brief: str, schema: dict, workdir: Path, budget: Budget, *, rounds: int = 1,
         brainstorm: bool = False, run=subprocess.run, log=print) -> tuple[dict, str]:
     """Ask the team for one JSON block matching `schema`. One retry with the problems listed; then TeamError."""
