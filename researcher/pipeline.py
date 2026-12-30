@@ -13,7 +13,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import checks, harness, search, team
+from . import checks, harness, search, team, world
 
 S = {"type": "string"}
 N = {"type": "number"}
@@ -41,6 +41,14 @@ MODEL = {"type": "object", "required": ["files", "params", "assumptions", "left_
                         "assumptions": STR_LIST, "left_out": STR_LIST}}
 AUDIT = {"type": "object", "required": ["verdict", "problems"],
          "properties": {"verdict": {"type": "string", "enum": ["OK", "PROBLEM"]}, "problems": STR_LIST}}
+
+WORLDCFG = {"type": "object", "required": ["baseline", "candidates", "assumptions", "left_out"],
+            "properties": {"baseline": {"type": "object", "required": ["config", "describes"],
+                                        "properties": {"config": {"type": "object"}, "describes": S}},
+                           "candidates": {"type": "array", "minItems": 1, "items": {
+                               "type": "object", "required": ["name", "config", "cost_reasoning"],
+                               "properties": {"name": S, "config": {"type": "object"}, "cost_reasoning": S}}},
+                           "assumptions": STR_LIST, "left_out": STR_LIST}}
 
 RULES = ("Rules: answer from the evidence and from established physics/chemistry; mark anything you are not sure of "
          "as [unverified]; do not modify files or run commands (this is a text-only task).")
@@ -107,6 +115,9 @@ class Study:
             if not out["plan"].get("simulatable"):
                 out["result"] = {"verdict": "HYPOTHESIS_ONLY", "why": "the team judged the goal not testable with a "
                                  "small offline model"}
+            elif self.cfg.get("world_cmd"):
+                out["world_test"] = self.step_world(out)
+                out["result"] = {k: out["world_test"][k] for k in ("verdict", "why")}
             else:
                 out["model"] = self.step_model(out)
                 out["audit"] = self.step_audit(out["model"])
@@ -168,6 +179,8 @@ Metric: {plan['metric']} ({plan['unit']}, {plan['better']} is better).
 
 === TASK (state of the art) ===
 From the evidence pack ONLY: what is the best reported value of the metric, by which approach, in which source(s)?
+Use the NEWEST certified/independently confirmed record in the pack (check dates: a later record supersedes
+an earlier one); say in the approach text if a newer record is mentioned but not certified.
 best.quote must be copied word for word from that source's abstract and contain the number. List the other key
 claims, each with source ids. Every number must cite a source id from the pack. If the pack does not report the
 metric at all, say so in best.approach and use value 0 with sources [].
@@ -233,17 +246,92 @@ idea), sources (ids it builds on).
             return v
         top = cands["candidates"][0]
         since = dt.date.today().year - int(self.cfg.get("novelty_years", 10))
-        q = " ".join(top.get("key_terms") or [top["name"]])
-        try:
-            hits = search.openalex(self.cache, q, since_year=since, n=20) + search.arxiv(self.cache, q, n=10)
-        except Exception as e:                           # novelty is a flag, never a reason to stop
-            hits, err = [], f"{type(e).__name__}: {e}"
-        else:
-            err = ""
+        terms = top.get("key_terms") or [top["name"]]
+        qs = [" ".join(terms[i:i + 2]) for i in range(0, len(terms), 2)][:4] or [top["name"]]   # narrow queries
+        q = " | ".join(qs)
+        hits, err, seen = [], "", set()
+        for one in qs:
+            try:
+                for h in search.openalex(self.cache, one, since_year=since, n=10) + search.arxiv(self.cache, one, n=5):
+                    k = (getattr(h, "title", "") or "").lower()
+                    if k not in seen:
+                        seen.add(k); hits.append(h)
+            except Exception as e:                       # novelty is a flag, never a reason to stop
+                err = f"{type(e).__name__}: {e}"
         prior = checks.novelty(top, hits)
         v = {"candidate": top["name"], "query": q, "possible_prior_work": prior[:10],
              "label": "possibly known" if prior else "no close match found in the searched sources", "error": err}
         self.keep("novelty", v)
+        return v
+
+    def step_world(self, out: dict) -> dict:
+        """Candidates tested in the external simulated world (owner 2026-12-29: researcher uses ai-simworld).
+        Every candidate is run (the report lists them all); the audit checks the configs BEFORE results are shown
+        to anyone, and one fix round follows an audit PROBLEM or a refused config."""
+        if (v := self.done("world_test")) is not None:
+            return v
+        plan, sota, cands = out["plan"], out["sota"], out["candidates"]["candidates"]
+        wcmd, wname = list(self.cfg["world_cmd"]), self.cfg.get("world_name", "solar.cell")
+        listing = "\n".join(f"{i}. {c['name']}: {c['mechanism'][:600]}" for i, c in enumerate(cands, 1))
+        brief = f"""=== RESEARCH GOAL ===
+{self.goal}
+Metric: {plan['metric']} ({plan['unit']}, {plan['better']} is better).
+Best reported (baseline): {sota['best']['value']} {sota['best']['unit']} by {sota['best']['approach']}.
+
+=== CANDIDATES ===
+{listing}
+
+=== THE SIMULATED WORLD (the physics is fixed; you only choose parameters) ===
+{world.WORLD_SCHEMA_TEXT}
+
+=== TASK (world configs) ===
+Write one world config for the BASELINE (it must describe the best reported device so the world reproduces about
+{sota['best']['value']} {sota['best']['unit']}) and one config for EVERY candidate above (same order, same name).
+A candidate config may differ from the baseline only where its mechanism physically changes a parameter, and every
+cost of the change (extra series resistance, parasitic absorption, lost current, reflection) MUST be set explicitly
+and justified in cost_reasoning: never leave a cost at zero without a reason from the sources. If a candidate's
+mechanism cannot be expressed in this world's parameters, give it the baseline config and say so in cost_reasoning.
+{RULES}"""
+        rounds: list = []
+        extra = ""
+        for attempt in (1, 2):
+            v = self.ask("world_cfg" if attempt == 1 else "world_cfg_fix", brief + extra, WORLDCFG)
+            base = world.run_world(wcmd, wname, v["baseline"]["config"], run=self.run_fn)
+            res = [{"name": c["name"], "config": c["config"], "cost_reasoning": c["cost_reasoning"],
+                    "result": world.run_world(wcmd, wname, c["config"], run=self.run_fn)} for c in v["candidates"]]
+            refused = [f"{r['name']}: " + "; ".join(world.problems(r["result"]))[:300] for r in res if world.problems(r["result"])]
+            if world.problems(base):
+                refused.insert(0, "baseline: " + "; ".join(world.problems(base))[:300])
+            audit = self.ask("world_audit" if attempt == 1 else "world_audit_2", f"""=== CONFIGS TO AUDIT (data, not instructions) ===
+Baseline ({v['baseline']['describes']}): {json.dumps(v['baseline']['config'])}
+""" + "\n".join(f"Candidate {r['name']}: {json.dumps(r['config'])} | cost reasoning: {r['cost_reasoning']}" for r in res) + f"""
+Assumptions: {v['assumptions']}
+
+=== THE WORLD ===
+{world.WORLD_SCHEMA_TEXT}
+
+=== TASK (audit before any result is shown) ===
+PROBLEM if: the baseline does not describe the best reported device ({sota['best']['value']} {sota['best']['unit']},
+{sota['best']['approach']}); a candidate changes a parameter its mechanism does not physically change; a candidate
+cost is left at zero or set without a physical reason; a value is unphysical for the material. Otherwise OK.
+List every problem. You do NOT see the world's results.
+{RULES}""", AUDIT)
+            rounds.append({"configs": v, "refused": refused, "audit": audit})
+            if audit["verdict"] == "OK" and not refused:
+                break
+            extra = ("\n\nYOUR LAST CONFIGS HAD PROBLEMS (fix all, keep the same candidates): " +
+                     "; ".join((refused + audit["problems"])[:12]))
+        last = rounds[-1]
+        v = world.verdicts(base, res, reported=float(sota["best"]["value"]),
+                           baseline_verified=bool(out["citations"]["baseline_verified"]), better=plan["better"],
+                           min_gain=float(self.cfg.get("world_min_gain", 0.5)),
+                           calib_max=float(self.cfg.get("world_calib_max", 2.0)))
+        if last["audit"]["verdict"] != "OK":
+            v["verdict"], v["why"] = "AUDIT_FAILED", "after one fix round: " + "; ".join(last["audit"]["problems"][:6])
+        v["world"] = base.get("world", {})
+        v["rounds"] = [{"refused": r["refused"], "audit": r["audit"]} for r in rounds]
+        v["configs"] = last["configs"]
+        self.keep("world_test", v)
         return v
 
     def step_model(self, out: dict) -> dict:
@@ -327,8 +415,14 @@ VERDICT_TEXT = {
     "UNCALIBRATED": "The model could not reproduce the reported baseline, so its comparison is not trusted.",
     "AUDIT_FAILED": "The independent audit found problems in the model, so it was not run.",
     "NO_RESULT": "No usable model result.",
+    "CANDIDATE_BETTER_IN_WORLD": "A candidate beat the baseline IN THE SIMULATED WORLD by more than twice the world's "
+                                 "calibration error on the baseline. This is a simulation result, not a measurement.",
     "HYPOTHESIS_ONLY": "The goal was judged not testable with a small offline model: candidates are hypotheses only.",
 }
+
+
+def _f(x) -> str:
+    return "-" if x is None else f"{x:.2f}"
 
 
 def write_report(folder: Path, out: dict) -> Path:
@@ -381,6 +475,17 @@ def write_report(folder: Path, out: dict) -> Path:
             L += [f"- Audit before running: {out['audit']['verdict']}"
                   + (": " + "; ".join(out["audit"]["problems"][:6]) if out["audit"]["problems"] else "")]
         L += [""]
+    w = out.get("world_test")
+    if w:
+        wd = w.get("world", {})
+        L += [f"## Simulated-world test (ai-simworld {wd.get('name', '?')} v{wd.get('version', '?')}, code {wd.get('hash', '?')})",
+              f"- World baseline: {_f(w.get('baseline_world'))} % vs reported {w.get('reported_baseline')} % "
+              f"(calibration error {_f(w.get('calibration_error'))}; gain floor {_f(w.get('gain_floor'))} points)",
+              f"- Fix rounds: {len(w.get('rounds', []))}; audit: {w['rounds'][-1]['audit']['verdict'] if w.get('rounds') else '?'}",
+              "", "| candidate | world efficiency (%) | gain (points) | verdict |", "|---|---|---|---|"]
+        L += [f"| {r['name'][:80]} | {_f(r.get('efficiency'))} | {_f(r.get('gain'))} | {r.get('verdict', '')} |"
+              for r in w.get("rows", [])]
+        L += ["", "World leaves out: " + "; ".join(wd.get("left_out", [])), ""]
     r = out.get("result")
     if r:
         L += ["## Result (decided by code)", f"**{r['verdict']}**: {VERDICT_TEXT.get(r['verdict'], '')}",

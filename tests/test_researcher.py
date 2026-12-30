@@ -51,6 +51,14 @@ class FakeTeam:
         self.briefs: dict = {}
 
     def __call__(self, args, **kw):
+        if "eval" in args and "--ask" not in args:                  # the simulated world (ai-simworld)
+            cfg = json.loads(kw["input"])
+            self.calls.append("world")
+            if "bad" in cfg:
+                return types.SimpleNamespace(returncode=2, stdout=json.dumps({"ok": False, "config_problems": ["unknown parameter 'bad'"]}), stderr="")
+            eff = 33.8 + cfg["junctions"][0].get("ere", 0)
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps({"ok": True, "laws": [], "world": {"name": "solar.cell", "version": "1", "hash": "h"},
+                                         "metrics": {"efficiency": {"value": eff, "unit": "%"}}}), stderr="")
         if args[-1] == "--help":
             return types.SimpleNamespace(returncode=0, stdout="usage: --consensus --json" + self.help_extra, stderr="")
         brief = Path(args[args.index("--ask") + 1][1:]).read_text()
@@ -60,7 +68,7 @@ class FakeTeam:
                      for k in range(1, 4)]
             return types.SimpleNamespace(returncode=0, stdout=json.dumps({"consensus": "x", "brainstorm": {"ideas": ideas}}),
                                          stderr="")
-        step = next(k for k in ("sota", "candidates", "model", "audit", "plan") if f"=== TASK ({self._name(k)}" in brief)
+        step = next(k for k in ("world_cfg", "world_audit", "sota", "candidates", "model", "audit", "plan") if f"=== TASK ({self._name(k)}" in brief)
         self.calls.append(step)
         self.briefs[step] = brief
         if step in self.bad_first and self.calls.count(step) == 1:
@@ -72,7 +80,8 @@ class FakeTeam:
     @staticmethod
     def _name(k):
         return {"sota": "state of the art", "candidates": "new candidates", "model": "write the test model",
-                "audit": "audit", "plan": "plan"}[k]
+                "audit": "audit before any result exists", "plan": "plan", "world_cfg": "world configs",
+                "world_audit": "audit before any result is shown"}[k]
 
 
 def local_runner(cmd, workdir, timeout):          # tests only: runs the harness without a sandbox
@@ -242,6 +251,34 @@ class Pipeline(unittest.TestCase):
         ft2 = FakeTeam(help_extra=" --brainstorm")
         self.study(d, ft2).run()                                    # resume: ideas are not asked again
         self.assertEqual(ft2.calls, [])
+
+    def test_world_path_tests_every_candidate(self):
+        d = Path(tempfile.mkdtemp()) / "r"
+        wc = {"baseline": {"config": {"junctions": [{"eg_ev": 1.68, "ere": 0.1}]}, "describes": "record"},
+              "candidates": [{"name": "X tandem", "config": {"junctions": [{"eg_ev": 1.68, "ere": 1.5}]}, "cost_reasoning": "Rs +0.1"},
+                             {"name": "Y", "config": {"junctions": [{"eg_ev": 1.68, "ere": 0.2}]}, "cost_reasoning": "none needed"}],
+              "assumptions": ["a"], "left_out": ["b"]}
+        ft = FakeTeam(ANSWERS | {"world_cfg": wc, "world_audit": {"verdict": "OK", "problems": []}})
+        out = self.study(d, ft, {"world_cmd": ["ai-simworld"]}).run()
+        self.assertEqual(out["result"]["verdict"], "CANDIDATE_BETTER_IN_WORLD")
+        rows = {r["name"]: r for r in out["world_test"]["rows"]}
+        self.assertEqual(rows["X tandem"]["verdict"], "BETTER_IN_WORLD")      # +1.4 > floor max(2*0, 0.5)
+        self.assertEqual(rows["Y"]["verdict"], "NO_EVIDENCE")                 # +0.1
+        self.assertEqual(ft.calls.count("world"), 3)                          # baseline + every candidate
+        self.assertNotIn("model", ft.calls)
+        self.assertIn("| X tandem |", (d / "REPORT.md").read_text())
+
+    def test_world_audit_problem_gets_one_fix_round(self):
+        d = Path(tempfile.mkdtemp()) / "r"
+        wc = {"baseline": {"config": {"junctions": [{"eg_ev": 1.68, "ere": 0.1}]}, "describes": "record"},
+              "candidates": [{"name": "X", "config": {"junctions": [{"eg_ev": 1.68, "ere": 1.5}]}, "cost_reasoning": "0"}],
+              "assumptions": [], "left_out": []}
+        ft = FakeTeam(ANSWERS | {"world_cfg": wc, "world_audit": {"verdict": "PROBLEM", "problems": ["cost left at zero"]}})
+        out = self.study(d, ft, {"world_cmd": ["ai-simworld"]}).run()
+        self.assertEqual(ft.calls.count("world_cfg"), 2)                      # first try + one fix round
+        self.assertIn("cost left at zero", ft.briefs["world_cfg"])                # the fix round sees the problems
+        self.assertEqual(out["result"]["verdict"], "AUDIT_FAILED")
+        self.assertEqual(len(out["world_test"]["rows"]), 1)                   # numbers still kept for the record
 
     def test_audit_problem_blocks_run(self):
         d = Path(tempfile.mkdtemp()) / "r"

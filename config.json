@@ -1,5 +1,5 @@
 {
-  "_note": "researcher settings (public defaults). Local overrides: ~/.config/researcher2/config.json (team_cmd, notify_cmd).",
+  "_note": "researcher settings (public defaults). Local overrides: ~/.config/researcher2/config.json (team_cmd, notify_cmd). Set world_cmd (e.g. [\"ai-simworld\"]) to test every candidate in the ai-simworld simulated world instead of a team-written model.",
   "budget_hours": 4,
   "max_team_calls": 14,
   "rounds": 1,
@@ -7,7 +7,12 @@
   "novelty_years": 10,
   "max_sources": 40,
   "pack_bytes": 30000,
-  "calib_tol": 0.10,
+  "calib_tol": 0.1,
   "model_timeout_s": 900,
-  "use_brainstorm": true
+  "use_brainstorm": true,
+  "world_cmd": null,
+  "world_name": "solar.cell",
+  "world_min_gain": 0.5,
+  "world_calib_max": 2.0,
+  "brainstorm_rounds": 3
 }

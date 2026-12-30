@@ -39,3 +39,12 @@ Abstract-level review only (full papers are not read). A model win is a result o
 measurement. Novelty is checked against two free indexes only.
 
 Tests: `python3 -m unittest discover -s tests` (no network, fake team).
+
+## Simulated-world testing (researcher2)
+
+With `world_cmd` set (local config, e.g. `["ai-simworld"]`), the team does not write its own model. It writes one
+config for the baseline (the newest certified record) and one for EVERY candidate in the schema of an
+[ai-simworld](https://github.com/muratagenc/ai-simworld) world, with every cost explicit. An independent audit checks
+the configs before any result is shown (one fix round after a problem). The world's error on the baseline sets the
+gain floor: a candidate counts as better only if gain > max(2 x calibration error, 0.5 points). The report lists all
+candidates and every brainstormed idea.
