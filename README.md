@@ -1,4 +1,7 @@
-# researcher2
+# researcher_v2
+
+(Renamed from researcher2 on 2027-01-01: versions are now named researcher_v2, researcher_v3, ... The old
+GitHub URL redirects here. Code is unchanged; it still reads ~/.config/researcher2, a link to ~/.config/researcher_v2.)
 
 A research orchestrator (MIT). Give it a goal, for example "find a new high-efficiency solar cell material or
 structure", and it runs one honest study loop with a multi-model debate team:
